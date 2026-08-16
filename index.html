@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Hyperbezier Topology Studio</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0a0a1a;color:#c8c8e0;font-family:'Courier New',monospace;overflow:hidden}
+#app{display:flex;flex-direction:column;height:100vh}
+#topbar{display:flex;align-items:center;justify-content:space-between;padding:8px 16px;background:linear-gradient(180deg,#1a1a3a,#0a0a1a);border-bottom:1px solid #2a2a5a}
+#topbar h1{font-size:14px;color:#6af;text-shadow:0 0 10px #06a}
+.mode-tabs{display:flex;gap:4px}
+.mode-tab{padding:6px 12px;border:1px solid #3a3a6a;background:transparent;color:#8888aa;cursor:pointer;font-family:inherit;font-size:11px;border-radius:3px;transition:all .2s}
+.mode-tab:hover{background:#2a2a5a;color:#aaaacc}
+.mode-tab.active{background:#3a3a7a;color:#6af;border-color:#6af;text-shadow:0 0 8px #06a}
+#main{flex:1;position:relative;display:flex;gap:8px;padding:8px}
+canvas{flex:1;background:#0a0a1a;border:1px solid #1a1a3a;border-radius:4px;cursor:crosshair}
+#sidebar{width:220px;background:#0d0d20;border:1px solid #1a1a3a;border-radius:4px;padding:12px;overflow-y:auto;font-size:11px}
+#sidebar h3{color:#6af;font-size:12px;margin-bottom:8px;border-bottom:1px solid #2a2a5a;padding-bottom:4px}
+.param-group{margin-bottom:10px}
+.param-group label{display:block;color:#8888aa;margin-bottom:3px;font-size:10px}
+.param-group input[type=range]{width:100%;accent-color:#6af}
+.param-group .val{float:right;color:#6af;font-size:10px}
+.btn{display:block;width:100%;padding:8px;margin-top:6px;background:#2a2a5a;color:#6af;border:1px solid #3a3a6a;border-radius:3px;cursor:pointer;font-family:inherit;font-size:11px;text-align:center}
+.btn:hover{background:#3a3a7a}
+.btn.primary{background:#3a3a8a;border-color:#6af}
+#hud{position:absolute;bottom:8px;left:8px;font-size:10px;color:#556;background:rgba(10,10,26,0.8);padding:4px 8px;border-radius:3px;border:1px solid #1a1a3a;pointer-events:none}
+#log{position:absolute;top:8px;right:8px;width:280px;max-height:120px;overflow-y:auto;background:rgba(10,10,26,0.9);border:1px solid #1a1a3a;border-radius:3px;padding:6px;font-size:10px;color:#888}
+#log div{margin-bottom:2px;border-bottom:1px solid #1a1a2a;padding-bottom:2px}
+#log .evt{color:#6af}
+#log .warn{color:#fa6}
+</style>
+</head>
+<body>
+<div id="app">
+<div id="topbar">
+<h1>HYPERBEZIER TOPOLOGY STUDIO</h1>
+<div class="mode-tabs">
+<button class="mode-tab active" data-mode="0">Hypercube</button>
+<button class="mode-tab" data-mode="1">Curve Morph</button>
+<button class="mode-tab" data-mode="2">Dimensional Slice</button>
+<button class="mode-tab" data-mode="3">Particle Flow</button>
+</div>
+</div>
+<div id="main">
+<canvas id="c"></canvas>
+<div id="sidebar">
+<h3>Parameters</h3>
+<div class="param-group">
+<label>Complexity <span class="val" id="v1">8</span></label>
+<input type="range" id="p1" min="4" max="32" value="8">
+</div>
+<div class="param-group">
+<label>Morph Speed <span class="val" id="v2">0.5</span></label>
+<input type="range" id="p2" min="0" max="100" value="50">
+</div>
+<div class="param-group">
+<label>Projection <span class="val" id="v3">4D</span></label>
+<input type="range" id="p3" min="0" max="3" value="0">
+</div>
+<div class="param-group">
+<label>Wobble <span class="val" id="v4">0.3</span></label>
+<input type="range" id="p4" min="0" max="100" value="30">
+</div>
+<div class="param-group">
+<label>Color <span class="val" id="v5">Neon</span></label>
+<input type="range" id="p5" min="0" max="3" value="2">
+</div>
+<button class="btn primary" id="btnMorph">⚡ Trigger Morph</button>
+<button class="btn" id="btnExport">📷 Export PNG</button>
+<button class="btn" id="btnReset">↺ Reset</button>
+</div>
+</div>
+<div id="hud">Mode: <span id="hudMode">Hypercube</span> | t=<span id="hudT">0.00</span> | pts=<span id="hudP">0</span></div>
+<div id="log"></div>
+</div>
+</div>
+<script>
+const C=document.getElementById('c'),X=C.getContext('2d');
+let W,H,dpr;
+const MODES=['Hypercube','Curve Morph','Dimensional Slice','Particle Flow'];
+let mode=0,t=0,seed=271;
+function srand(s){return function(){s=(s*16807+0)%2147483647;return(s-1)/2147483646}}
+const RNG=srand(seed);
+const colors=[['#ff0066','#ff6600','#ffcc00','#00ff66','#00ccff','#6600ff','#ff00cc'],['#00ff88','#00ccff','#6600ff','#ff0066','#ffcc00','#00ffcc','#ff6600'],['#00ffff','#ff00ff','#ffff00','#00ff88','#ff0088','#0088ff','#ff8800'],['#6af','#0cf','#f6a','#6fa','#fa6','#a6f','#ff6']]
+let projMode=0,colorMode=2,complexity=8,morphSpeed=0.5,wobble=0.3;
+let pts=[],morphing=false,morphT=0,morphFrom=[],morphTo=[];
+let particles=[];
+let rotX=0.3,rotY=0.7,rotZ=0.1;
+function resize(){dpr=window.devicePixelRatio||1;W=C.clientWidth;H=C.clientHeight;C.width=W*dpr;C.height=H*dpr;X.setTransform(dpr,0,0,dpr,0,0)}
+window.addEventListener('resize',resize);resize();
+function log(msg,cls){const l=document.getElementById('log');const e=document.createElement('div');e.className=cls||'';e.textContent=new Date().toISOString().substr(11,8)+' '+msg;l.prepend(e);while(l.children.length>50)l.removeChild(l.lastChild)}
+function m4xVec(m,v){const x=v[0],y=v[1],z=v[2],w=v[3]||0;return[m[0]*x+m[1]*y+m[2]*z+m[3]*(v[3]||0),m[4]*x+m[5]*y+m[6]*z+m[7]*(v[3]||0),m[8]*x+m[9]*y+m[10]*z+m[11]*(v[3]||0),m[12]*x+m[13]*y+m[14]*z+(v[3]===undefined?1:m[15])]}
+function rotate4D(v,ax,ay,az){let r=[...v];r=m4xVec([Math.cos(az),-Math.sin(az),0,0,Math.sin(az),Math.cos(az),0,0,0,0,1,0,0,0,0,1],r);r=m4xVec([Math.cos(ay),0,Math.sin(ay),0,0,1,0,0,-Math.sin(ay),0,Math.cos(ay),0,0,0,0,1],r);r=m4xVec([1,0,0,0,0,Math.cos(ax),-Math.sin(ax),0,0,Math.sin(ax),Math.cos(ax),0,0,0,0,1],r);return r}
+function project4D(v){const w=1/(2.5-v[3]*0.3);const px=v[0]*w,py=v[1]*w,sz=Math.min(W,H)*0.35;return[W/2+px*sz,H/2+py*sz,w]}
+function project2D(x,y){return[x,y]}
+function getProject(){return projMode===0?project4D:project2D}
+function initHypercube(){pts=[];for(let i=0;i<16;i++){let v=[];for(let j=0;j<4;j++){v.push(((i>>j)&1)?1:-1)}pts.push(v)}}
+function getEdges(){const e=[];for(let i=0;i<16;i++)for(let j=i+1;j<16;j++){let d=0;for(let k=0;k<4;k++)if(!!((i>>k)&1)!==!!((j>>k)&1))d++;if(d===1)e.push([i,j])}return e}
+function generateCurvePts(n){const pts=[];for(let i=0;i<n;i++){const t2=i/(n-1);const phase=t2*Math.PI*2;pts.push([Math.sin(phase*3)*0.5,Math.cos(phase*2)*0.4,Math.sin(phase*5)*0.3,Math.cos(phase*4)*0.2])}return pts}
+function catmullRom(p0,p1,p2,p3,t){const t2=t*t,t3=t2*t;return[0.5*((2*p1[0])+(-p0[0]+p2[0])*t+(2*p0[0]-5*p1[0]+4*p2[0]-p3[0])*t2+(-p0[0]+3*p1[0]-3*p2[0]+p3[0])*t3),0.5*((2*p1[1])+(-p0[1]+p2[1])*t+(2*p0[1]-5*p1[1]+4*p2[1]-p3[1])*t2+(-p0[1]+3*p1[1]-3*p2[1]+p3[1])*t3),0.5*((2*p1[2])+(-p0[2]+p2[2])*t+(2*p0[2]-5*p1[2]+4*p2[2]-p3[2])*t2+(-p0[2]+3*p1[2]-3*p2[2]+p3[2])*t3),0.5*((2*p1[3])+(-p0[3]+p2[3])*t+(2*p0[3]-5*p1[3]+4*p2[3]-p3[3])*t2+(-p0[3]+3*p1[3]-3*p2[3]+p3[3])*t3)]}
+function drawHypercube(){X.fillStyle='#0a0a1a';X.fillRect(0,0,W,H);X.save();X.translate(W/2,H/2);rotX+=0.003;rotY+=0.005;const p=getProject();const edges=getEdges();const rPts=pts.map(v=>{const rv=rotate4D(v,rotX,rotY,rotZ);return p(rv)});X.restore();X.strokeStyle='rgba(100,170,255,0.4)';X.lineWidth=1;for(const[a,b]of edges){const pa=rPts[a],pb=rPts[b];X.beginPath();X.moveTo(pa[0],pa[1]);X.lineTo(pb[0],pb[1]);X.stroke()}X.fillStyle='#6af';for(const[r]of rPts){X.beginPath();X.arc(r[0],r[1],2,0,Math.PI*2);X.fill()}const midW=pts[0].map((_,i)=>{let s=0;for(const v of pts)s+=v[i];return s/pts.length});const rm=rotate4D(midW,rotX,rotY,rotZ);const pr=p(rm);if(projMode===0){const scale=1/(2.5-pr[2]*0.3);X.strokeStyle='rgba(100,170,255,0.15)';X.lineWidth=1;X.beginPath();X.arc(pr[0],pr[1],80*scale,0,Math.PI*2);X.stroke()}}
+function drawCurveMorph(){const n=complexity;const pts1=generateCurvePts(n);const pts2=generateCurvePts(n).map(v=>[v[0]*1.2+RNG()*0.3,v[1]*0.8+RNG()*0.3,v[2]*1.5,v[3]*0.5]);const p=getProject();X.fillStyle='#0a0a1a';X.fillRect(0,0,W,H);for(let i=0;i<40;i++){const tt=i/40;const idx=Math.floor(tt*n);const next=Math.min(idx+1,n-1);const lt=(tt*n)-idx;const a=pts1[idx]||pts1[0];const b=pts2[idx]||pts2[0];const mx=(a[0]+b[0])*0.5;const my=(a[1]+b[1])*0.5;X.strokeStyle=`rgba(100,170,255,${0.03*tt})`;X.lineWidth=0.5;X.beginPath();X.moveTo(W/2-a[0]*300,H/2-a[1]*300);X.lineTo(W/2-b[0]*300,H/2-b[1]*300);X.stroke()}const morphT2=morphing?morphT:0;X.beginPath();const allPts=[];for(let i=0;i<n-1;i++){const p0=pts1[i]||pts1[0],p1=pts1[i+1]||pts1[i],p2=pts2[i+1]||pts2[i],p3=pts2[i+1]||pts2[Math.min(i+2,n-1)];for(let s=0;s<20;s++){const st=s/20;const pt=catmullRom(p0,p1,p2,p3,st);const mt=catmullRom(p0,p1,p2,p3,st);const fx=pt[0]*(1-morphT2)+mt[0]*morphT2;const fy=pt[1]*(1-morphT2)+mt[1]*morphT2;const fx2=pt[0]*(1-morphT2)+mt[0]*morphT2;const fy2=pt[1]*(1-morphT2)+mt[1]*morphT2;const col=colors[colorMode][i%colors[colorMode].length];X.strokeStyle=col;X.lineWidth=2;X.shadowColor=col;X.shadowBlur=8;X.beginPath();X.moveTo(W/2+fx*300,H/2+fy*300);X.lineTo(W/2+fx2*300,H/2+fy2*300);X.stroke();allPts.push([W/2+fx*300,H/2+fy*300])}if(i===0)X.stroke()}X.shadowBlur=0;const ctr=[[0,0],[Math.sin(t*0.5)*0.3,Math.cos(t*0.3)*0.3]];for(const c of ctr){X.fillStyle='#6af';X.beginPath();X.arc(W/2+c[0]*100,H/2+c[1]*100,4,0,Math.PI*2);X.fill()}}
+function drawDimSlice(){X.fillStyle='#0a0a1a';X.fillRect(0,0,W,H);const n=complexity;const slices=6;X.strokeStyle='#2a2a5a';X.lineWidth=1;const step=1/slices;for(let i=0;i<=slices;i++){const y2=H*0.15+i*(H*0.7/slices);X.beginPath();X.moveTo(40,y2);X.lineTo(W-40,y2);X.stroke()}for(let i=0;i<n;i++){const tt=i/n;const sliceIdx=Math.floor(tt*slices);const localT=(tt*slices)-sliceIdx;if(sliceIdx>=slices)continue;const y2=H*0.15+sliceIdx*(H*0.7/slices);const amp=100+Math.sin(tt*Math.PI*4)*50;const freq=3+sliceIdx*0.5;const val=Math.sin(tt*Math.PI*freq)*amp;X.strokeStyle=colors[colorMode][sliceIdx%colors[colorMode].length];X.lineWidth=2;X.shadowColor=colors[colorMode][sliceIdx%colors[colorMode].length];X.shadowBlur=6;X.beginPath();X.moveTo(40,y2);X.lineTo(W-40,y2+val);X.stroke()}X.shadowBlur=0;X.fillStyle='#6af';X.font='10px monospace';for(let i=0;i<slices;i++){const y2=H*0.15+i*(H*0.7/slices);X.fillText('W'+(i+1)+':',20,y2+4)}const labels=['W','X','Y','Z'];X.fillStyle='#4af';X.font='11px monospace';X.fillText('T ∈ [0,1]  →  Slice Dimension',W/2-60,H-10);X.fillText('Slice Projection: 4D Hyperbezier Cross-Section',W/2-100,H-25)}
+function initParticles(){particles=[];for(let i=0;i<100;i++){particles.push({t2:RNG()*2-1,speed:0.002+RNG()*0.008,wobble:0.5+RNG()*2,phase:RNG()*Math.PI*2,color:colors[colorMode][Math.floor(RNG()*colors[colorMode].length)]})}}
+function drawParticleFlow(){if(particles.length===0)initParticles();X.fillStyle='#0a0a1a';X.fillRect(0,0,W,H);const n=complexity;const curvePts=generateCurvePts(Math.max(n,16));const p=getProject();for(let i=0;i<curvePts.length-1;i++){const p0=rotate4D(curvePts[i],rotX,rotY,rotZ);const p1=rotate4D(curvePts[i+1],rotX,rotY,rotZ);const sp=p0,ss=p1;X.strokeStyle='rgba(100,170,255,0.08)';X.lineWidth=1;X.beginPath();X.moveTo(sp[0],sp[1]);X.lineTo(ss[0],ss[1]);X.stroke()}for(const pt of particles){pt.t2+=pt.speed;pt.phase+=0.02;if(pt.t2>1)pt.t2-=1;const idx=Math.floor(pt.t2*n);const next=Math.min(idx+1,n-1);const lt=pt.t2*n-idx;const base=catmullRom(curvePts[Math.max(0,idx-1)]||curvePts[0],curvePts[idx],curvePts[next],curvePts[Math.min(idx+2,n-1)]||curvePts[next],lt);const wobble2=Math.sin(pt.phase)*pt.wobble*0.15;const wb=rotate4D([base[0]+wobble2,base[1]+wobble2,base[2],base[3]],rotX,rotY,rotZ);const proj=p(wb);const sz=2+pt.t2*3;X.fillStyle=pt.color;X.shadowColor=pt.color;X.shadowBlur=12;X.beginPath();X.arc(proj[0],proj[1],sz,0,Math.PI*2);X.fill();X.shadowBlur=0}rotX+=0.002;rotY+=0.003;X.fillStyle='#4af';X.font='10px monospace';X.fillText('4D → 3D → 2D  Particle Projection',10,H-10)}
+function triggerMorph(){morphing=true;morphT=0;log('Morph triggered — reshaping hyperbezier','evt')}
+function exportPNG(){const link=document.createElement('a');link.download='hyperbezier-topology-'+Date.now()+'.png';link.href=C.toDataURL();link.click();log('Exported PNG screenshot','evt')}
+function updateParams(){complexity=parseInt(document.getElementById('p1').value);morphSpeed=parseInt(document.getElementById('p2').value)/100;projMode=parseInt(document.getElementById('p3').value);wobble=parseInt(document.getElementById('p4').value)/100;colorMode=parseInt(document.getElementById('p5').value);document.getElementById('v1').textContent=complexity;document.getElementById('v2').textContent=morphSpeed.toFixed(2);document.getElementById('v3').textContent=['4D','3D','2D','1D'][projMode];document.getElementById('v4').textContent=wobble.toFixed(2);document.getElementById('v5').textContent=['Rainbow','Thermal','Neon','Deep'][colorMode];document.getElementById('hudP').textContent=pts.length}
+document.querySelectorAll('.mode-tab').forEach(tab=>{tab.addEventListener('click',()=>{document.querySelectorAll('.mode-tab').forEach(t=>t.classList.remove('active'));tab.classList.add('active');mode=parseInt(tab.dataset.mode);document.getElementById('hudMode').textContent=MODES[mode];log('Switched to '+MODES[mode])})});
+document.getElementById('p1').addEventListener('input',updateParams);
+document.getElementById('p2').addEventListener('input',updateParams);
+document.getElementById('p3').addEventListener('input',updateParams);
+document.getElementById('p4').addEventListener('input',updateParams);
+document.getElementById('p5').addEventListener('input',updateParams);
+document.getElementById('btnMorph').addEventListener('click',triggerMorph);
+document.getElementById('btnExport').addEventListener('click',exportPNG);
+document.getElementById('btnReset').addEventListener('click',()=>{rotX=0.3;rotY=0.7;rotZ=0.1;morphing=false;initHypercube();log('Reset to defaults','evt')});
+initHypercube();log('Hyperbezier Topology Studio initialized','evt');log('4D hypercube wireframe with interactive projections','evt');
+function render(){t+=0.016;if(morphing){morphT+=morphSpeed*0.02;if(morphT>=1){morphing=false;morphT=1;log('Morph complete','evt')}}document.getElementById('hudT').textContent=t.toFixed(2);switch(mode){case 0:drawHypercube();break;case 1:drawCurveMorph();break;case 2:drawDimSlice();break;case 3:drawParticleFlow();break}requestAnimationFrame(render)}
+requestAnimationFrame(render);
+</script>
+</body>
+</html>
